@@ -1,0 +1,42 @@
+services:
+  api:
+    build: .
+    container_name: mahakal-seva-api
+    env_file:
+      - .env
+    environment:
+      - TZ=Asia/Kolkata
+      - SQLITE_PATH=/app/data/seva_sahayak.db
+    command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./creds:/app/creds:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/admin/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  agent:
+    build: .
+    container_name: mahakal-seva-agent
+    depends_on:
+      api:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      - TZ=Asia/Kolkata
+      - API_BASE_URL=http://api:8000
+      - SQLITE_PATH=/app/data/seva_sahayak.db
+    # Switch transport between: webrtc (demo), twilio (phone demo), exotel (India prod)
+    command: ["python", "-m", "agent.bot", "--transport", "${VOICE_TRANSPORT:-webrtc}", "--host", "0.0.0.0", "--port", "8001"]
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./data:/app/data
+      - ./creds:/app/creds:ro
+    restart: unless-stopped

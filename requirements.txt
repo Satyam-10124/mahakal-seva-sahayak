@@ -1,0 +1,27 @@
+# Core async API & validation
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+pydantic>=2.9.0
+pydantic-settings>=2.6.0
+httpx>=0.27.2
+python-dotenv>=1.0.1
+aiosqlite>=0.20.0
+apscheduler>=3.10.4
+pytz>=2024.2
+
+# Google Sheets
+gspread>=6.1.4
+google-auth>=2.35.0
+
+# LLM providers
+google-genai>=1.0.0
+openai>=1.55.0
+
+# Voice AI pipeline (Pipecat + Sarvam + Silero VAD + WebRTC/Twilio/Exotel)
+pipecat-ai[sarvam,silero,google,openai,webrtc]>=0.0.60
+websockets>=13.1
+aiortc>=1.9.0
+
+# Testing
+pytest>=8.3.3
+pytest-asyncio>=0.24.0
