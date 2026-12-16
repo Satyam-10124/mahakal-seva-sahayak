@@ -6,7 +6,8 @@ import json
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import Response
 
-from agent.pipeline import run_pipecat_session
+from agent.pipeline import create_input_audio_filter, create_vad_analyzer, run_pipecat_session
+from core.config import get_settings
 from core.logging import setup_logging
 
 logger = setup_logging("agent.transports.twilio")
@@ -50,21 +51,24 @@ def create_twilio_app() -> FastAPI:
                 caller_phone = start.get("customParameters", {}).get("caller_phone", "")
                 break
 
-        from pipecat.audio.vad.silero import SileroVADAnalyzer
         from pipecat.serializers.twilio import TwilioFrameSerializer
         from pipecat.transports.network.fastapi_websocket import (
             FastAPIWebsocketParams,
             FastAPIWebsocketTransport,
         )
 
+        settings = get_settings()
         transport = FastAPIWebsocketTransport(
             websocket=websocket,
             params=FastAPIWebsocketParams(
                 audio_in_enabled=True,
                 audio_out_enabled=True,
+                audio_in_sample_rate=settings.telephony_sample_rate,
+                audio_out_sample_rate=settings.telephony_sample_rate,
+                audio_in_filter=create_input_audio_filter(),
                 add_wav_header=False,
                 vad_enabled=True,
-                vad_analyzer=SileroVADAnalyzer(),
+                vad_analyzer=create_vad_analyzer(),
                 serializer=TwilioFrameSerializer(stream_sid=stream_sid),
             ),
         )
@@ -73,6 +77,7 @@ def create_twilio_app() -> FastAPI:
             caller_phone=caller_phone,
             call_id=call_sid or None,
             use_http_tools=True,
+            sample_rate=settings.telephony_sample_rate,
         )
 
     return app

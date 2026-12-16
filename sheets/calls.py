@@ -18,6 +18,7 @@ class CallLogService:
         cost = calculate_call_cost(payload.duration_sec)
         started = payload.started_at or now_ist().strftime("%Y-%m-%d %H:%M:%S")
         phone_norm = normalize_indian_phone(payload.phone)
+        p50 = payload.latency_p50_ms if payload.latency_p50_ms is not None else payload.first_response_latency_ms
 
         record = CallLogRecord(
             call_id=payload.call_id,
@@ -28,10 +29,15 @@ class CallLogService:
             topic=payload.topic,
             summary=summary_text.strip()[:500],
             estimated_cost_inr=cost.total_inr,
+            latency_p50_ms=p50,
+            latency_p90_ms=payload.latency_p90_ms,
+            interruptions=payload.interruptions,
+            repeats=payload.repeats,
+            mid_call_hangup=payload.mid_call_hangup,
         )
 
         db = get_queue_db()
-        await db.save_call_mirror(record.model_dump(), latency_ms=payload.first_response_latency_ms)
+        await db.save_call_mirror(record.model_dump(), latency_ms=p50)
 
         sheets = get_sheets_client()
         synced = False
@@ -46,10 +52,13 @@ class CallLogService:
             await db.enqueue("append_call_log", record.model_dump())
 
         logger.info(
-            "Call %s logged (dur=%ds, cost=₹%.2f, phone=%s, synced=%s)",
+            "Call %s logged (dur=%ds, cost=₹%.2f, p50=%sms, int=%d, rep=%d, phone=%s, synced=%s)",
             record.call_id,
             record.duration_sec,
             record.estimated_cost_inr,
+            record.latency_p50_ms,
+            record.interruptions,
+            record.repeats,
             record.phone,
             synced,
         )

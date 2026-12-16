@@ -144,6 +144,11 @@ async def report_call_end(
     topic: str,
     transcript: str,
     first_response_latency_ms: Optional[float] = None,
+    latency_p50_ms: Optional[float] = None,
+    latency_p90_ms: Optional[float] = None,
+    interruptions: int = 0,
+    repeats: int = 0,
+    mid_call_hangup: bool = False,
     use_http: bool = False,
 ) -> dict[str, Any]:
     payload = {
@@ -154,6 +159,11 @@ async def report_call_end(
         "topic": topic,
         "transcript": transcript,
         "first_response_latency_ms": first_response_latency_ms,
+        "latency_p50_ms": latency_p50_ms,
+        "latency_p90_ms": latency_p90_ms,
+        "interruptions": interruptions,
+        "repeats": repeats,
+        "mid_call_hangup": mid_call_hangup,
     }
     if use_http:
         settings = get_settings()

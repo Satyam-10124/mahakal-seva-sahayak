@@ -147,6 +147,11 @@ class CallEndPayload(BaseModel):
     transcript: str = ""
     summary: Optional[str] = None
     first_response_latency_ms: Optional[float] = None
+    latency_p50_ms: Optional[float] = None
+    latency_p90_ms: Optional[float] = None
+    interruptions: int = 0
+    repeats: int = 0
+    mid_call_hangup: bool = False
 
 
 class CallLogRecord(BaseModel):
@@ -158,6 +163,11 @@ class CallLogRecord(BaseModel):
     topic: CallTopic = "info"
     summary: str = ""
     estimated_cost_inr: float = 0.0
+    latency_p50_ms: Optional[float] = None
+    latency_p90_ms: Optional[float] = None
+    interruptions: int = 0
+    repeats: int = 0
+    mid_call_hangup: bool = False
 
     def to_sheet_row(self) -> list[str | int | float]:
         return [
@@ -169,6 +179,11 @@ class CallLogRecord(BaseModel):
             self.topic,
             self.summary,
             round(self.estimated_cost_inr, 2),
+            round(self.latency_p50_ms, 1) if self.latency_p50_ms is not None else "",
+            round(self.latency_p90_ms, 1) if self.latency_p90_ms is not None else "",
+            self.interruptions,
+            self.repeats,
+            "Y" if self.mid_call_hangup else "N",
         ]
 
 

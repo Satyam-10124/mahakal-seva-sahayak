@@ -83,12 +83,12 @@ async def test_3_readback_digit_by_digit_and_correction_mid_flow():
     r1 = await agent.reply("भस्म आरती बुक करनी है परसों के लिए 3 व्यक्ति")
     assert "नाम" in r1
     r2 = await agent.reply("अमित वर्मा")
-    assert "9 8 2 6 0 9 9 8 8 7" in r2
+    assert "नौ-आठ-दो" in r2  # Grouped spoken Hindi digits
     r3 = await agent.reply("हाँ यही नंबर है")
     assert "शहर" in r3
     r4 = await agent.reply("भोपाल")
-    # Mandatory readback with digit-by-digit phone and "सही है जी?"
-    assert "9 8 2 6 0 9 9 8 8 7" in r4
+    # Human conversational read-back with grouped phone digits and "सही है जी?"
+    assert "नौ-आठ-दो" in r4
     assert "सही है जी?" in r4
 
     # Mid-flow correction: change 3 -> 4 persons
@@ -97,8 +97,9 @@ async def test_3_readback_digit_by_digit_and_correction_mid_flow():
     assert "सही है जी?" in r5
 
     r6 = await agent.reply("हाँ सही है")
-    assert "दर्ज हो गया" in r6
+    assert "लिख लिया" in r6
     assert "पक्का हो गया" not in r6
+    assert "REQ-" not in r6  # Banned technical IDs never spoken aloud
 
     reqs = await get_queue_db().get_requests_by_phone("919826099887")
     assert len(reqs) == 1
@@ -233,7 +234,7 @@ async def test_10_cost_logging_privacy_and_10_call_latency():
     assert normalize_indian_phone("98260-12345") == "919826012345"
     assert format_phone_digit_by_digit("9826012345") == "9 8 2 6 0 1 2 3 4 5"
 
-    # Run 10 full simulated calls and assert p50 latency < 1200ms
+    # Run 10 full simulated calls and assert p50 latency < 800ms (P0 human-like target)
     latencies: list[float] = []
     for i in range(10):
         agent = TextConversationAgent(caller_phone=f"98260000{i:02d}", force_offline_brain=True)
@@ -241,9 +242,9 @@ async def test_10_cost_logging_privacy_and_10_call_latency():
         t0 = time.monotonic()
         ans = await agent.reply("भस्म आरती का समय और ड्रेस कोड क्या है?")
         latencies.append((time.monotonic() - t0) * 1000)
-        assert "4:00" in ans
+        assert "सुबह चार बजे" in ans  # Normalized spoken Hindi time before TTS
         await agent.reply("धन्यवाद")
         end_res = await agent.finish()
         assert end_res["ok"] is True
 
-    assert statistics.median(latencies) < 1200.0
+    assert statistics.median(latencies) < 800.0

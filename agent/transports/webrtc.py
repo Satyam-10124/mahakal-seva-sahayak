@@ -12,7 +12,8 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from agent.pipeline import run_pipecat_session
+from agent.pipeline import create_input_audio_filter, create_vad_analyzer, run_pipecat_session
+from core.config import get_settings
 from core.logging import setup_logging
 
 logger = setup_logging("agent.transports.webrtc")
@@ -75,7 +76,6 @@ def create_webrtc_app() -> FastAPI:
         caller_phone = str(body.get("phone") or "9826012345")
 
         try:
-            from pipecat.audio.vad.silero import SileroVADAnalyzer
             from pipecat.transports.network.small_webrtc import SmallWebRTCTransport
             from pipecat.transports.network.webrtc_connection import SmallWebRTCConnection
             from pipecat.transports.base_transport import TransportParams
@@ -91,23 +91,33 @@ def create_webrtc_app() -> FastAPI:
                 },
             )
 
+        settings = get_settings()
         conn = SmallWebRTCConnection(ice_servers=["stun:stun.l.google.com:19302"])
         await conn.initialize(sdp=body["sdp"], type=body["type"])
         active_pcs.add(conn)
 
+        audio_filter = create_input_audio_filter()
         transport = SmallWebRTCTransport(
             webrtc_connection=conn,
             params=TransportParams(
                 audio_in_enabled=True,
                 audio_out_enabled=True,
+                audio_in_sample_rate=settings.webrtc_sample_rate,
+                audio_out_sample_rate=settings.webrtc_sample_rate,
+                audio_in_filter=audio_filter,
                 vad_enabled=True,
-                vad_analyzer=SileroVADAnalyzer(),
+                vad_analyzer=create_vad_analyzer(),
             ),
         )
 
         async def _run() -> None:
             try:
-                await run_pipecat_session(transport, caller_phone=caller_phone, use_http_tools=True)
+                await run_pipecat_session(
+                    transport,
+                    caller_phone=caller_phone,
+                    use_http_tools=True,
+                    sample_rate=settings.webrtc_sample_rate,
+                )
             finally:
                 active_pcs.discard(conn)
 

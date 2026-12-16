@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Optional
 
@@ -14,7 +15,20 @@ logger = setup_logging("sheets.callbacks")
 
 
 class CallbackService:
-    async def create_callback(self, payload: CallbackCreate) -> tuple[CallbackRecord, bool]:
+    async def _background_sync_callback(self, queue_id: int, record: CallbackRecord) -> None:
+        sheets = get_sheets_client()
+        db = get_queue_db()
+        if not sheets.is_configured():
+            return
+        try:
+            await sheets.append_row(TAB_CALLBACKS, record.to_sheet_row())
+            await db.mark_queue_synced(queue_id)
+        except SheetsUnavailableError as exc:
+            await db.mark_queue_retry(queue_id, str(exc))
+
+    async def create_callback(
+        self, payload: CallbackCreate, non_blocking: bool = True
+    ) -> tuple[CallbackRecord, bool]:
         now_dt = now_ist()
         callback_id = f"CB-{now_dt.strftime('%m%d')}-{uuid.uuid4().hex[:4].upper()}"
         phone_norm = normalize_indian_phone(payload.phone)
@@ -32,20 +46,22 @@ class CallbackService:
 
         db = get_queue_db()
         await db.save_callback_mirror(record.model_dump())
+        queue_id = await db.enqueue("append_callback", record.model_dump())
 
         sheets = get_sheets_client()
         synced = False
         if sheets.is_configured():
-            try:
-                await sheets.append_row(TAB_CALLBACKS, record.to_sheet_row())
-                synced = True
-            except SheetsUnavailableError as exc:
-                logger.warning("Sheets offline — queuing callback %s: %s", callback_id, exc)
-                await db.enqueue("append_callback", record.model_dump())
-        else:
-            await db.enqueue("append_callback", record.model_dump())
+            if non_blocking:
+                asyncio.create_task(self._background_sync_callback(queue_id, record))
+            else:
+                try:
+                    await sheets.append_row(TAB_CALLBACKS, record.to_sheet_row())
+                    await db.mark_queue_synced(queue_id)
+                    synced = True
+                except SheetsUnavailableError as exc:
+                    await db.mark_queue_retry(queue_id, str(exc))
 
-        logger.info("Callback %s created (phone=%s, synced=%s)", callback_id, phone_norm, synced)
+        logger.info("Callback %s recorded (phone=%s, async_queued=%s)", callback_id, phone_norm, not synced)
         return record, synced
 
 

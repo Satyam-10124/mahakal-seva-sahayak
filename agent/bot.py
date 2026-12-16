@@ -17,12 +17,14 @@ from typing import Any, Optional
 import httpx
 import uvicorn
 
-from agent.pipeline import GREETING_HI, build_system_prompt
+from agent.pipeline import build_system_prompt, get_greeting_hi
 from agent.tools import TOOL_SCHEMAS, call_backend_tool, report_call_end
+from agent.turn_control import CallTurnMetrics
 from core.config import get_settings
 from core.dates_hi import format_date_hi, parse_hindi_date, parse_hindi_number
 from core.logging import setup_logging
-from core.phone import format_phone_digit_by_digit, normalize_indian_phone
+from core.phone import normalize_indian_phone
+from core.tts_normalize_hi import format_phone_grouped_hi, tts_normalize_hi
 from sheets.catalog import get_catalog_service
 
 logger = setup_logging("agent.bot")
@@ -50,6 +52,7 @@ class TextConversationAgent:
         self.transcript: list[str] = []
         self.started_at = time.monotonic()
         self.first_latency_ms: Optional[float] = None
+        self.metrics = CallTurnMetrics()
         self.topic = "info"
         self.ended = False
 
@@ -62,12 +65,8 @@ class TextConversationAgent:
     async def start(self) -> str:
         system_prompt = await build_system_prompt(caller_phone=self.caller_phone)
         self.messages = [{"role": "system", "content": system_prompt}]
-        greeting = GREETING_HI
-        if "फिर से स्वागत है" in system_prompt:
-            greeting = (
-                "जय श्री महाकाल 🙏 पंडित जी के सेवा कार्यालय में फिर से स्वागत है। "
-                "बताइए, मैं आपकी क्या सहायता करूँ?"
-            )
+        is_repeat = "फिर से स्वागत है" in system_prompt
+        greeting = get_greeting_hi(repeat_bhakt=is_repeat)
         self.messages.append({"role": "assistant", "content": greeting})
         self.transcript.append(f"Assistant: {greeting}")
         return greeting
@@ -173,19 +172,19 @@ class TextConversationAgent:
             if self._silence_count >= 2:
                 await call_backend_tool("end_call", {}, call_id=self.call_id, use_http=self.use_http_tools)
                 self.ended = True
-                return "आवाज़ न आने के कारण कॉल समाप्त कर रही हूँ। जय श्री महाकाल 🙏"
-            return "जी, क्या आप मुझे सुन पा रहे हैं? कृपया अपनी बात बताएँ।"
+                return "जी, लगता है आवाज़ नहीं आ रही। जय श्री महाकाल।"
+            return "जी, आप लाइन पर हैं?"
         self._silence_count = 0
 
         # End call intent
         if any(w in low for w in ("धन्यवाद", "शुक्रिया", "bye", "thank", "बस इतना", "बाय")):
             await call_backend_tool("end_call", {}, call_id=self.call_id, use_http=self.use_http_tools)
             self.ended = True
-            return "जय श्री महाकाल 🙏"
+            return "जय श्री महाकाल।"
 
         # Escalation / Pandit ji request
         if any(w in low for w in ("पंडित जी से बात", "pandit ji", "नाराज़", "angry", "बात कराओ")):
-            res = await call_backend_tool(
+            await call_backend_tool(
                 "create_callback",
                 {
                     "phone": self._slots.get("phone") or self.caller_phone,
@@ -197,7 +196,7 @@ class TextConversationAgent:
                 use_http=self.use_http_tools,
             )
             self.topic = "callback"
-            return f"जी, मैंने आपका कॉलबैक ({res.get('callback_id')}) दर्ज कर लिया है। हमारी टीम शीघ्र ही आपको कॉल करेगी।"
+            return "मैं पंडित जी की टीम से आपको कॉल करवाती हूँ जी।"
 
         # Status check intent
         if any(w in low for w in ("स्टेटस", "status", "स्थिति", "पक्का हुआ")):
@@ -234,11 +233,8 @@ class TextConversationAgent:
                 if res.get("ok"):
                     self.topic = "request"
                     self._slots = {"phone": self.caller_phone}
-                    return (
-                        f"आपका अनुरोध ({res['request_id']}) दर्ज हो गया है। "
-                        "टीम पुष्टि करके WhatsApp पर सूचना देगी।"
-                    )
-                return f"क्षमा करें जी, {res.get('error', 'अनुरोध दर्ज नहीं हो सका।')}"
+                    return "आपका नाम लिख लिया है जी। टीम पक्का करके आपको व्हाट्सऐप पर बता देगी।"
+                return f"माफ़ कीजिए जी, {res.get('error', 'अभी थोड़ी दिक्कत है, टीम आपको कॉल करेगी।')}"
 
             # Handle mid-flow correction!
             corrected = False
@@ -362,17 +358,17 @@ class TextConversationAgent:
                 return "कृपया अपना शुभ नाम बताइए जी।"
             if not self._slots.get("phone_confirmed"):
                 self._slots["expecting"] = "phone"
-                return f"क्या आपका मोबाइल नंबर {format_phone_digit_by_digit(self._slots['phone'])} ही है जी?"
+                return f"क्या आपका फ़ोन नंबर {format_phone_grouped_hi(self._slots['phone'])} ही है जी?"
             if "city" not in self._slots:
                 self._slots["expecting"] = "city"
                 return "आप किस शहर से पधार रहे हैं जी?"
 
-            # All required slots gathered -> Mandatory read-back
+            # All required slots gathered -> Human conversational read-back
             self._awaiting_confirm = True
             return self._format_readback()
 
         # Unknown question -> callback
-        cb = await call_backend_tool(
+        await call_backend_tool(
             "create_callback",
             {
                 "phone": self.caller_phone,
@@ -384,20 +380,16 @@ class TextConversationAgent:
             use_http=self.use_http_tools,
         )
         self.topic = "callback"
-        return (
-            f"इसकी सटीक जानकारी हमारी टीम आपको कॉल करके देगी। "
-            f"आपका कॉलबैक ({cb.get('callback_id')}) दर्ज हो गया है जी।"
-        )
+        return "इसकी पक्की जानकारी हमारी टीम आपको कॉल करके देगी जी। मैं पंडित जी की टीम से आपको कॉल करवाती हूँ।"
 
     def _format_readback(self) -> str:
         from datetime import date
 
         d_words = format_date_hi(date.fromisoformat(self._slots["date_iso"]))
-        digits = format_phone_digit_by_digit(self._slots["phone"])
+        grouped = format_phone_grouped_hi(self._slots["phone"])
         return (
-            f"कृपया विवरण जाँच लें जी — नाम: {self._slots['name']}, सेवा: {self._slots['seva_name']}, "
-            f"तारीख: {d_words}, व्यक्ति: {self._slots['persons']}, शहर: {self._slots['city']}, "
-            f"फ़ोन: {digits}। सही है जी?"
+            f"तो {d_words}, {self._slots['persons']} लोग, {self._slots['seva_name']} के लिए, "
+            f"नाम {self._slots['name']}, {self._slots['city']} से, और फ़ोन {grouped}। सही है जी?"
         )
 
     async def reply(self, user_text: str) -> str:
@@ -410,15 +402,21 @@ class TextConversationAgent:
             reply_text = await self._deterministic_turn(user_text)
             self.messages.append({"role": "assistant", "content": reply_text})
 
+        # Normalize to warm spoken Hindi & enforce zero banned words before speech/output
+        spoken = tts_normalize_hi(reply_text)
         elapsed_ms = (time.monotonic() - t0) * 1000
+        self.metrics.record_turn_latency(elapsed_ms)
         if self.first_latency_ms is None:
             self.first_latency_ms = round(elapsed_ms, 1)
+        if "फिर से बोलिए" in spoken:
+            self.metrics.repeats += 1
 
-        self.transcript.append(f"Assistant: {reply_text}")
-        return reply_text
+        self.transcript.append(f"Assistant: {spoken}")
+        return spoken
 
     async def finish(self) -> dict[str, Any]:
         duration_sec = max(1.0, time.monotonic() - self.started_at)
+        self.metrics.mid_call_hangup = not self.ended and len(self.transcript) > 2
         return await report_call_end(
             call_id=self.call_id,
             duration_sec=duration_sec,
@@ -427,6 +425,11 @@ class TextConversationAgent:
             topic=self.topic,
             transcript="\n".join(self.transcript),
             first_response_latency_ms=self.first_latency_ms,
+            latency_p50_ms=self.metrics.p50_ms,
+            latency_p90_ms=self.metrics.p90_ms,
+            interruptions=self.metrics.interruptions,
+            repeats=self.metrics.repeats,
+            mid_call_hangup=self.metrics.mid_call_hangup,
             use_http=self.use_http_tools,
         )
 

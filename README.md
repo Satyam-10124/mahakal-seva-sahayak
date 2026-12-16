@@ -5,12 +5,12 @@ Built with **Python 3.11 (async)**, **Pipecat**, **Sarvam AI (`saaras:v4` STT + 
 
 ---
 
-## Key Safety & Grounding Guarantees
-- **Catalog-only answers:** Never invents timings, dakshina, or rules — reads strictly from `सेवा सूची` & `सामान्य जानकारी`.
-- **Never confirms bookings:** Every request is created with status `लंबित`. Only staff confirm (`पक्का`) in Google Sheets.
-- **Privacy:** Caller phone numbers are automatically masked (`******4321`) in all logs via [`core/logging.py`](core/logging.py).
-- **Offline resilience:** If Google Sheets or WhatsApp is unreachable, requests are stored in SQLite (`write_queue`) and auto-flushed every 60 seconds by APScheduler.
-- **Cost target:** Default env rates sum to **₹1.80/min** (`0.8 + 0.5 + 0.4 + 0.1`, well under the `≤ ₹3/min` target).
+## Key Safety, Human-Like Voice (P0) & Grounding Guarantees
+- **Sub-800ms Latency Architecture:** 250ms VAD end-of-speech (`VAD_STOP_SECS=0.25`), streaming Sarvam STT/TTS, non-blocking async Sheets & WhatsApp writes via SQLite queue, and startup pre-cached audio clips (`greeting`, `जी, लिख रही हूँ…`, `एक सेकंड जी…`, `goodbye`) played automatically if any tool exceeds 300ms.
+- **Human Turn-Taking & Barge-In:** Ignores backchannels (`हाँ`, `हम्म`, `जी`, `अच्छा`) and background temple bells (`< 2` words), waits on incomplete Hindi phrases (`"मैं 20 तारीख को…"`), and stops TTS within `< 200ms` on real interruptions.
+- **Spoken-Hindi Normalization (`core/tts_normalize_hi.py`):** Converts `"4:00 AM"` → `"सुबह चार बजे"`, `"20/12"` → `"बीस दिसंबर"`, `"₹200"` → `"दो सौ रुपये"`, phones → grouped spoken Hindi digits (`"नौ-आठ-दो… छह-शून्य-एक…"`), and strips banned technical jargon (`booking ID`, `system`, `database`, `error`, `REQ-*`).
+- **Persona "गौरी" (`AGENT_PERSONA_NAME`) + S2S A/B Flag:** Defaults to production `S2S_MODE=sarvam_pipeline` (`8kHz` telephony / `16kHz` WebRTC); set `S2S_MODE=gemini_live` to A/B test Gemini Live Speech-to-Speech.
+- **Catalog-only answers & Human KPIs:** Never invents timings/dakshina/rules, never confirms bookings (`लंबित` only), masks phone numbers (`******4321`) in logs, and tracks per-turn `p50` (< 800ms), `p90` (< 1.3s), interruptions, repeats (< 10%), and mid-call hang-ups (< 5%) in `कॉल लॉग` & `GET /admin/stats`.
 
 ---
 

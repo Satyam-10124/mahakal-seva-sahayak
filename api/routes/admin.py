@@ -52,14 +52,23 @@ async def stats() -> dict:
     latencies = [c["latency_ms"] for c in calls_list if isinstance(c.get("latency_ms"), (int, float))]
     p50_ms = round(statistics.median(latencies), 1) if latencies else None
     p90_ms = (
-        round(sorted(latencies)[max(0, int(len(latencies) * 0.9) - 1)], 1) if latencies else None
+        round(sorted(latencies)[max(0, int(len(latencies) * 0.9 + 0.999) - 1)], 1) if latencies else None
     )
+    total_calls = len(calls_list)
+    total_interruptions = sum(int(c.get("interruptions", 0)) for c in calls_list)
+    total_repeats = sum(int(c.get("repeats", 0)) for c in calls_list)
+    mid_hangups = sum(1 for c in calls_list if c.get("mid_call_hangup"))
+    repeat_rate_pct = round((total_repeats / total_calls) * 100, 1) if total_calls else 0.0
+    mid_hangup_rate_pct = round((mid_hangups / total_calls) * 100, 1) if total_calls else 0.0
     total_cost = round(sum(float(c.get("estimated_cost_inr", 0.0)) for c in calls_list), 2)
 
+    settings = get_settings()
     return {
         "ok": True,
         "date": today_iso,
-        "calls_total": len(calls_list),
+        "s2s_mode": settings.s2s_mode,
+        "persona": settings.agent_persona_name,
+        "calls_total": total_calls,
         "calls_today": sum(1 for c in calls_list if str(c.get("started_at", "")).startswith(today_iso)),
         "requests_total": len(requests_list),
         "requests_by_status": by_status,
@@ -67,8 +76,17 @@ async def stats() -> dict:
         "callbacks_pending": sum(1 for c in callbacks_list if c.get("status") == "लंबित"),
         "pending_queue_items": await db.pending_queue_count(),
         "total_estimated_cost_inr": total_cost,
-        "latency_p50_ms": p50_ms,
-        "latency_p90_ms": p90_ms,
+        "human_quality_kpis": {
+            "latency_p50_ms": p50_ms,
+            "target_p50_ms": 800,
+            "latency_p90_ms": p90_ms,
+            "target_p90_ms": 1300,
+            "interruptions_total": total_interruptions,
+            "repeat_rate_pct": repeat_rate_pct,
+            "target_repeat_rate_pct": 10.0,
+            "mid_call_hangup_rate_pct": mid_hangup_rate_pct,
+            "target_mid_hangup_rate_pct": 5.0,
+        },
     }
 
 

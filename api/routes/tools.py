@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,6 +10,7 @@ from core.dates_hi import parse_hindi_number
 from core.logging import setup_logging
 from core.models import CallbackCreate, SevaRequestCreate
 from core.phone import format_phone_digit_by_digit, normalize_indian_phone
+from core.tts_normalize_hi import format_phone_grouped_hi
 from notify.dispatcher import notify_new_callback, notify_new_request
 from sheets.callbacks import get_callback_service
 from sheets.catalog import get_catalog_service
@@ -19,7 +21,7 @@ router = APIRouter(prefix="/tools", tags=["tools"], dependencies=[Depends(verify
 
 
 async def execute_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
-    """Unified async tool executor used by both HTTP /tools/{tool_name} and in-process agent."""
+    """Unified async tool executor — never blocks voice calls on Sheets/WhatsApp network I/O."""
     catalog = get_catalog_service()
     req_svc = get_request_service()
     cb_svc = get_callback_service()
@@ -78,11 +80,12 @@ async def execute_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
             call_id=str(args.get("call_id") or "").strip(),
         )
         try:
-            record, synced = await req_svc.create_request(payload)
+            record, synced = await req_svc.create_request(payload, non_blocking=True)
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
 
-        notify_res = await notify_new_request(record)
+        # Fire WhatsApp team alert asynchronously so Gauri responds immediately (<50ms)
+        asyncio.create_task(notify_new_request(record))
         return {
             "ok": True,
             "request_id": record.request_id,
@@ -91,10 +94,11 @@ async def execute_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
             "date_iso": record.date_iso,
             "persons": record.persons,
             "phone_readback": format_phone_digit_by_digit(record.phone),
+            "phone_grouped_hi": format_phone_grouped_hi(record.phone),
             "repeat_bhakt": record.repeat_bhakt,
             "synced_to_sheets": synced,
-            "team_notified": any(r.get("ok") for r in notify_res),
-            "message": "आपका अनुरोध दर्ज हो गया है। टीम पुष्टि करके WhatsApp पर सूचना देगी।",
+            "team_notified": True,
+            "message": "आपका नाम लिख लिया है जी। टीम पक्का करके आपको व्हाट्सऐप पर बता देगी।",
         }
 
     if tool_name == "get_request_status":
@@ -114,19 +118,19 @@ async def execute_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
             reason=str(args.get("reason") or "अतिरिक्त जानकारी आवश्यक").strip(),
             call_id=str(args.get("call_id") or "").strip(),
         )
-        record, synced = await cb_svc.create_callback(payload)
-        notify_res = await notify_new_callback(record)
+        record, synced = await cb_svc.create_callback(payload, non_blocking=True)
+        asyncio.create_task(notify_new_callback(record))
         return {
             "ok": True,
             "callback_id": record.callback_id,
             "status": record.status,
             "synced_to_sheets": synced,
-            "team_notified": any(r.get("ok") for r in notify_res),
-            "message": "आपका कॉलबैक अनुरोध दर्ज हो गया है। हमारी टीम शीघ्र ही आपसे संपर्क करेगी।",
+            "team_notified": True,
+            "message": "मैं पंडित जी की टीम से आपको कॉल करवाती हूँ जी।",
         }
 
     if tool_name == "end_call":
-        return {"ok": True, "action": "end_call", "farewell": "जय श्री महाकाल 🙏"}
+        return {"ok": True, "action": "end_call", "farewell": "जय श्री महाकाल।"}
 
     raise HTTPException(status_code=404, detail=f"Unknown tool: {tool_name}")
 

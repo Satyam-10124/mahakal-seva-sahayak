@@ -14,13 +14,26 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Voice AI (Sarvam)
+    # Voice AI (Sarvam + Human-Like Tuning)
     sarvam_api_key: str = Field(default="", alias="SARVAM_API_KEY")
     sarvam_stt_model: str = Field(default="saaras:v4", alias="SARVAM_STT_MODEL")
     sarvam_tts_model: str = Field(default="bulbul:v3", alias="SARVAM_TTS_MODEL")
     sarvam_llm_model: str = Field(default="sarvam-105b", alias="SARVAM_LLM_MODEL")
-    tts_speaker: str = Field(default="shubh", alias="TTS_SPEAKER")
+    tts_speaker: str = Field(default="priya", alias="TTS_SPEAKER")
     tts_pace: float = Field(default=0.9, alias="TTS_PACE")
+    tts_pace_elderly: float = Field(default=0.8, alias="TTS_PACE_ELDERLY")
+    agent_persona_name: str = Field(default="गौरी", alias="AGENT_PERSONA_NAME")
+
+    # Voice Pipeline Mode & Human-Like P0 Controls
+    s2s_mode: Literal["sarvam_pipeline", "gemini_live"] = Field(
+        default="sarvam_pipeline", alias="S2S_MODE"
+    )
+    vad_stop_secs: float = Field(default=0.25, alias="VAD_STOP_SECS")
+    barge_in_min_words: int = Field(default=2, alias="BARGE_IN_MIN_WORDS")
+    tool_filler_delay_ms: int = Field(default=300, alias="TOOL_FILLER_DELAY_MS")
+    enable_noise_suppression: bool = Field(default=True, alias="ENABLE_NOISE_SUPPRESSION")
+    telephony_sample_rate: int = Field(default=8000, alias="TELEPHONY_SAMPLE_RATE")
+    webrtc_sample_rate: int = Field(default=16000, alias="WEBRTC_SAMPLE_RATE")
 
     # LLM Provider
     llm_provider: Literal["GEMINI", "SARVAM", "OPENAI"] = Field(
@@ -28,6 +41,10 @@ class Settings(BaseSettings):
     )
     gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
     gemini_model: str = Field(default="gemini-2.5-flash", alias="GEMINI_MODEL")
+    gemini_live_model: str = Field(
+        default="models/gemini-2.5-flash-native-audio-preview-12-2025",
+        alias="GEMINI_LIVE_MODEL",
+    )
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
     openai_model: str = Field(default="gpt-4o-mini", alias="OPENAI_MODEL")
 
