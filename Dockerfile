@@ -11,7 +11,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     ffmpeg \
     libopus0 \
-    libvpx7 \
     curl \
     tzdata \
     && rm -rf /var/lib/apt/lists/*
