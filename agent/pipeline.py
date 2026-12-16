@@ -132,28 +132,24 @@ def _create_pipecat_llm():
 
 
 def _create_sarvam_stt(sample_rate: int):
-    """Streaming Sarvam STT with domain keyword boosting (Bhasm Aarti, Mahakal, Ujjain, etc.)."""
+    """Streaming Sarvam STT with native domain keyterms boosting (Bhasm Aarti, Mahakal, Ujjain, etc.)."""
     settings = get_settings()
     from pipecat.services.sarvam.stt import SarvamSTTService
 
-    kwargs: dict[str, Any] = {
-        "api_key": settings.sarvam_api_key,
-        "model": settings.sarvam_stt_model,
-        "language": "unknown",  # Auto hi-IN / en-IN
-        "sample_rate": sample_rate,
-    }
-    # Pass prompt/keyword boost when supported by the installed Pipecat Sarvam adapter
     try:
-        return SarvamSTTService(**kwargs, prompt=", ".join(STT_KEYWORD_BOOST))
+        return SarvamSTTService(
+            api_key=settings.sarvam_api_key,
+            model=settings.sarvam_stt_model,
+            sample_rate=sample_rate,
+            keyterms=STT_KEYWORD_BOOST,
+            keepalive_interval=5.0,
+        )
     except TypeError:
-        try:
-            return SarvamSTTService(**kwargs)
-        except TypeError:
-            return SarvamSTTService(api_key=settings.sarvam_api_key)
+        return SarvamSTTService(api_key=settings.sarvam_api_key)
 
 
 def _create_sarvam_tts(sample_rate: int):
-    """Streaming Sarvam Bulbul TTS matched to phone (8kHz) or WebRTC (16kHz) sample rate."""
+    """Streaming WebSocket Sarvam Bulbul TTS matched to phone (8kHz) or WebRTC (16kHz)."""
     settings = get_settings()
     from pipecat.services.sarvam.tts import SarvamTTSService
 
@@ -163,6 +159,7 @@ def _create_sarvam_tts(sample_rate: int):
             model=settings.sarvam_tts_model,
             voice_id=settings.tts_speaker,
             sample_rate=sample_rate,
+            aggregate_sentences=True,
             params=SarvamTTSService.InputParams(pace=settings.tts_pace),
         )
     except Exception:

@@ -74,7 +74,7 @@ def create_exotel_app() -> FastAPI:
                 caller_phone = start.get("from", "") or start.get("caller_id", "")
                 break
 
-        from pipecat.transports.network.fastapi_websocket import (
+        from pipecat.transports.websocket.fastapi import (
             FastAPIWebsocketParams,
             FastAPIWebsocketTransport,
         )

@@ -76,8 +76,8 @@ def create_webrtc_app() -> FastAPI:
         caller_phone = str(body.get("phone") or "9826012345")
 
         try:
-            from pipecat.transports.network.small_webrtc import SmallWebRTCTransport
-            from pipecat.transports.network.webrtc_connection import SmallWebRTCConnection
+            from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
+            from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
             from pipecat.transports.base_transport import TransportParams
         except ImportError as exc:
             return JSONResponse(
